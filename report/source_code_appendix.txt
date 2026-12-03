@@ -1,0 +1,1521 @@
+======================================================================
+FILE: main.py
+======================================================================
+"""Menu-driven console interface for the Library Management System."""
+
+from exceptions import LibraryError, StorageError
+from storage import DEFAULT_PATH, load_library, save_library
+
+
+def read_text(prompt):
+    """Ask until the user types something that is not blank."""
+    while True:
+        value = input(prompt).strip()
+        if value:
+            return value
+        print("  Input cannot be empty. Please try again.")
+
+
+def read_int(prompt, minimum=None, maximum=None):
+    """Ask until the user types a whole number inside the allowed range."""
+    while True:
+        raw = input(prompt).strip()
+        try:
+            number = int(raw)
+        except ValueError:
+            print("  Please enter a whole number.")
+            continue
+        if minimum is not None and number < minimum:
+            print(f"  The number must be at least {minimum}.")
+        elif maximum is not None and number > maximum:
+            print(f"  The number must be at most {maximum}.")
+        else:
+            return number
+
+
+def print_books(books, empty_message="No books to show."):
+    if not books:
+        print(empty_message)
+        return
+    for book in books:
+        print("  " + str(book))
+    print(f"  ({len(books)} book(s))")
+
+
+class LibraryApp:
+    """Connects the menu to the Library and saves after every change."""
+
+    MENU = (
+        "\n===== LIBRARY MANAGEMENT SYSTEM =====\n"
+        " 1. Add a book\n"
+        " 2. Display all books\n"
+        " 3. Search book by ID\n"
+        " 4. Search books by title (partial match)\n"
+        " 5. Find books by exact title (binary search)\n"
+        " 6. Update a book\n"
+        " 7. Delete a book\n"
+        " 8. Register a user\n"
+        " 9. Display users\n"
+        "10. Borrow a book\n"
+        "11. Return a book\n"
+        "12. Display borrowed books\n"
+        "13. Display available books\n"
+        "14. Display books sorted by title (merge sort)\n"
+        " 0. Save and exit"
+    )
+
+    def __init__(self, library, path=DEFAULT_PATH):
+        self.library = library
+        self.path = path
+        self.actions = {
+            1: self.add_book, 2: self.display_books, 3: self.search_by_id,
+            4: self.search_by_title, 5: self.search_exact_title,
+            6: self.update_book, 7: self.delete_book,
+            8: self.register_user, 9: self.display_users,
+            10: self.borrow_book, 11: self.return_book,
+            12: self.display_borrowed, 13: self.display_available,
+            14: self.display_sorted,
+        }
+        # Actions that change data and therefore trigger a save.
+        self.saving_actions = {1, 6, 7, 8, 10, 11}
+
+    def run(self):
+        """Main loop. Every library error is caught and shown politely."""
+        while True:
+            print(self.MENU)
+            try:
+                choice = read_int("Choose an option (0-14): ", 0, 14)
+                if choice == 0:
+                    save_library(self.library, self.path)
+                    print("Data saved. Goodbye!")
+                    return
+                self.actions[choice]()
+                if choice in self.saving_actions:
+                    save_library(self.library, self.path)
+            except LibraryError as error:
+                print(f"  Error: {error}")
+            except (EOFError, KeyboardInterrupt):
+                print("\nInput closed. Saving and exiting.")
+                try:
+                    save_library(self.library, self.path)
+                except LibraryError as error:
+                    print(f"  Error: {error}")
+                return
+
+    # --- menu actions ---
+    def add_book(self):
+        book_id = read_int("Book ID (positive number): ", 1)
+        title = read_text("Title: ")
+        author = read_text("Author: ")
+        year = read_int("Year published: ")
+        self.library.add_book(book_id, title, author, year)
+        print("  Book added.")
+
+    def display_books(self):
+        print_books(self.library.get_all_books(), "The library has no books.")
+
+    def search_by_id(self):
+        book_id = read_int("Book ID: ", 1)
+        print("  " + str(self.library.get_book(book_id)))
+
+    def search_by_title(self):
+        text = read_text("Part of the title: ")
+        print_books(self.library.find_books_by_title(text),
+                    "No titles match that text.")
+
+    def search_exact_title(self):
+        title = read_text("Exact title: ")
+        print_books(self.library.find_books_by_exact_title(title),
+                    "No book has exactly that title.")
+
+    def update_book(self):
+        book_id = read_int("Book ID to update: ", 1)
+        book = self.library.get_book(book_id)
+        print("  Current: " + str(book))
+        print("  Press Enter to keep a value unchanged.")
+        title = input("  New title: ").strip() or None
+        author = input("  New author: ").strip() or None
+        year = None
+        year_text = input("  New year: ").strip()
+        if year_text:
+            try:
+                year = int(year_text)
+            except ValueError:
+                print("  Year must be a whole number. Nothing changed.")
+                return
+        self.library.update_book(book_id, title, author, year)
+        print("  Book updated.")
+
+    def delete_book(self):
+        book_id = read_int("Book ID to delete: ", 1)
+        self.library.delete_book(book_id)
+        print("  Book deleted.")
+
+    def register_user(self):
+        user_id = read_int("User ID (positive number): ", 1)
+        name = read_text("Name: ")
+        email = read_text("Email: ")
+        self.library.register_user(user_id, name, email)
+        print("  User registered.")
+
+    def display_users(self):
+        users = self.library.get_users()
+        if not users:
+            print("No users registered.")
+            return
+        for user in users:
+            print("  " + str(user))
+
+    def borrow_book(self):
+        book_id = read_int("Book ID to borrow: ", 1)
+        user_id = read_int("Your user ID: ", 1)
+        self.library.borrow_book(book_id, user_id)
+        print("  Book borrowed. Enjoy!")
+
+    def return_book(self):
+        book_id = read_int("Book ID to return: ", 1)
+        self.library.return_book(book_id)
+        print("  Book returned. Thank you!")
+
+    def display_borrowed(self):
+        print_books(self.library.get_borrowed_books(),
+                    "No books are currently borrowed.")
+
+    def display_available(self):
+        print_books(self.library.get_available_books(),
+                    "No books are currently available.")
+
+    def display_sorted(self):
+        print_books(self.library.get_books_sorted_by_title(),
+                    "The library has no books.")
+
+
+def main():
+    try:
+        library, warnings = load_library()
+    except StorageError as error:
+        print(f"Error: {error}")
+        print("Fix or delete the data file, then run the program again.")
+        return
+    for warning in warnings:
+        print("Warning: " + warning)
+    LibraryApp(library).run()
+
+
+if __name__ == "__main__":
+    main()
+
+
+======================================================================
+FILE: library.py
+======================================================================
+"""The Library class: all business rules live here (no input/output)."""
+
+from algorithms import binary_search, linear_search, merge_sort
+from exceptions import (BorrowError, DuplicateIdError, InvalidRecordError,
+                        NotFoundError)
+from models import Book, User, validate_id, validate_text
+
+
+class Library:
+    """Stores books and users in dictionaries (hash maps) keyed by ID.
+
+    The dict gives O(1) average lookup by ID. Lists are built from the
+    dict's values when we need to display, search by title or sort.
+    """
+
+    def __init__(self):
+        self._books = {}   # book_id -> Book
+        self._users = {}   # user_id -> User
+
+    # ---------------- books ----------------
+    def add_book(self, book_id, title, author, year):
+        """Add a new book. Raises DuplicateIdError if the ID exists."""
+        book = Book(book_id, title, author, year)   # validates everything
+        self.add_existing_book(book)
+        return book
+
+    def add_existing_book(self, book):
+        """Insert a ready-made Book (used when loading from file)."""
+        if book.book_id in self._books:
+            raise DuplicateIdError(f"Book ID {book.book_id} already exists.")
+        self._books[book.book_id] = book
+
+    def get_book(self, book_id):
+        """Find a book by ID using the hash map: O(1) average."""
+        validate_id(book_id, "Book ID")
+        if book_id not in self._books:
+            raise NotFoundError(f"No book with ID {book_id}.")
+        return self._books[book_id]
+
+    def find_books_by_title(self, text):
+        """Partial, case-insensitive title search using Linear Search.
+
+        The books are not sorted by title and a partial match cannot use
+        binary search, so a linear scan is the right tool: O(n).
+        """
+        wanted = validate_text(text, "Search text").casefold()
+        return linear_search(
+            self.get_all_books(),
+            lambda book: wanted in book.title.casefold())
+
+    def find_books_by_exact_title(self, title):
+        """Exact (case-insensitive) title search: Merge Sort + Binary Search.
+
+        Sort once with merge_sort (O(n log n)), then binary_search finds
+        the first match in O(log n). Several copies may share a title, so
+        we collect the neighbouring items that also match.
+        """
+        wanted = validate_text(title, "Title").casefold()
+        sorted_books = self.get_books_sorted_by_title()
+        first = binary_search(sorted_books, wanted,
+                              key=lambda book: book.title.casefold())
+        results = []
+        if first == -1:
+            return results
+        index = first
+        while (index < len(sorted_books)
+               and sorted_books[index].title.casefold() == wanted):
+            results.append(sorted_books[index])
+            index += 1
+        return results
+
+    def update_book(self, book_id, title=None, author=None, year=None):
+        """Update any of title/author/year. All-or-nothing: if one new
+        value is invalid, the book is left unchanged."""
+        book = self.get_book(book_id)
+        if title is None and author is None and year is None:
+            raise InvalidRecordError("Nothing to update.")
+        new_title = book.title if title is None else title
+        new_author = book.author if author is None else author
+        new_year = book.year if year is None else year
+        # Build a throw-away Book first: this validates every new value
+        # before we touch the real record.
+        Book(book.book_id, new_title, new_author, new_year)
+        if title is not None:
+            book.title = title
+        if author is not None:
+            book.author = author
+        if year is not None:
+            book.year = year
+        return book
+
+    def delete_book(self, book_id):
+        """Delete a book. A borrowed book cannot be deleted."""
+        book = self.get_book(book_id)
+        if not book.is_available():
+            raise BorrowError(
+                f"Book {book_id} is on loan and cannot be deleted.")
+        del self._books[book_id]
+
+    # ---------------- users ----------------
+    def register_user(self, user_id, name, email):
+        user = User(user_id, name, email)
+        if user.user_id in self._users:
+            raise DuplicateIdError(f"User ID {user_id} already exists.")
+        self._users[user.user_id] = user
+        return user
+
+    def get_user(self, user_id):
+        validate_id(user_id, "User ID")
+        if user_id not in self._users:
+            raise NotFoundError(f"No user with ID {user_id}.")
+        return self._users[user_id]
+
+    def get_users(self):
+        return list(self._users.values())
+
+    # ---------------- borrowing ----------------
+    def borrow_book(self, book_id, user_id):
+        """Lend a book to a registered user if it is available."""
+        book = self.get_book(book_id)
+        user = self.get_user(user_id)
+        book.mark_borrowed(user.user_id)   # raises if already borrowed
+        return book
+
+    def return_book(self, book_id):
+        """Return a borrowed book. Raises if it was not on loan."""
+        book = self.get_book(book_id)
+        book.mark_returned()
+        return book
+
+    # ---------------- collections (lists) ----------------
+    def get_all_books(self):
+        return list(self._books.values())
+
+    def get_books_sorted_by_title(self):
+        return merge_sort(self.get_all_books(),
+                          key=lambda book: book.title.casefold())
+
+    def get_available_books(self):
+        return [book for book in self._books.values() if book.is_available()]
+
+    def get_borrowed_books(self):
+        return [book for book in self._books.values()
+                if not book.is_available()]
+
+
+======================================================================
+FILE: models.py
+======================================================================
+"""Data models (Book and User) with validation and encapsulation."""
+
+import datetime
+
+from exceptions import BorrowError, InvalidRecordError
+
+MAX_TEXT_LENGTH = 200
+MIN_YEAR = 1000
+
+
+def validate_id(value, label):
+    """Return value if it is a positive whole number, else raise.
+
+    Python ints have no size limit, so IDs larger than 64 bits are fine.
+    bool is rejected because True/False are technically ints in Python.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InvalidRecordError(f"{label} must be a whole number.")
+    if value <= 0:
+        raise InvalidRecordError(f"{label} must be greater than zero.")
+    return value
+
+
+def validate_text(value, label):
+    """Return the stripped text if it is a non-empty string, else raise."""
+    if not isinstance(value, str):
+        raise InvalidRecordError(f"{label} must be text.")
+    cleaned = value.strip()
+    if not cleaned:
+        raise InvalidRecordError(f"{label} cannot be empty.")
+    if len(cleaned) > MAX_TEXT_LENGTH:
+        raise InvalidRecordError(
+            f"{label} cannot be longer than {MAX_TEXT_LENGTH} characters.")
+    return cleaned
+
+
+def validate_year(value):
+    """Return value if it is a plausible publication year, else raise."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InvalidRecordError("Year must be a whole number.")
+    current_year = datetime.date.today().year
+    if not MIN_YEAR <= value <= current_year:
+        raise InvalidRecordError(
+            f"Year must be between {MIN_YEAR} and {current_year}.")
+    return value
+
+
+class Book:
+    """A library book. The ID never changes; other fields are validated."""
+
+    def __init__(self, book_id, title, author, year, borrowed_by=None):
+        self._book_id = validate_id(book_id, "Book ID")
+        self._title = validate_text(title, "Title")
+        self._author = validate_text(author, "Author")
+        self._year = validate_year(year)
+        self._borrowed_by = None
+        if borrowed_by is not None:
+            self._borrowed_by = validate_id(borrowed_by, "Borrower ID")
+
+    # --- read-only / validated properties (encapsulation) ---
+    @property
+    def book_id(self):
+        return self._book_id
+
+    @property
+    def title(self):
+        return self._title
+
+    @title.setter
+    def title(self, value):
+        self._title = validate_text(value, "Title")
+
+    @property
+    def author(self):
+        return self._author
+
+    @author.setter
+    def author(self, value):
+        self._author = validate_text(value, "Author")
+
+    @property
+    def year(self):
+        return self._year
+
+    @year.setter
+    def year(self, value):
+        self._year = validate_year(value)
+
+    @property
+    def borrowed_by(self):
+        """The ID of the user holding the book, or None if on the shelf."""
+        return self._borrowed_by
+
+    def is_available(self):
+        return self._borrowed_by is None
+
+    # --- borrowing state ---
+    def mark_borrowed(self, user_id):
+        if not self.is_available():
+            raise BorrowError(f"Book {self._book_id} is already borrowed.")
+        self._borrowed_by = validate_id(user_id, "User ID")
+
+    def mark_returned(self):
+        if self.is_available():
+            raise BorrowError(f"Book {self._book_id} was not borrowed.")
+        self._borrowed_by = None
+
+    # --- saving / loading ---
+    def to_dict(self):
+        return {"book_id": self._book_id, "title": self._title,
+                "author": self._author, "year": self._year,
+                "borrowed_by": self._borrowed_by}
+
+    @classmethod
+    def from_dict(cls, data):
+        """Build a Book from a dict; raise InvalidRecordError if bad."""
+        if not isinstance(data, dict):
+            raise InvalidRecordError("Book record must be an object.")
+        try:
+            return cls(data["book_id"], data["title"], data["author"],
+                       data["year"], data.get("borrowed_by"))
+        except KeyError as error:
+            raise InvalidRecordError(f"Missing field {error}.") from error
+
+    def __str__(self):
+        status = ("Available" if self.is_available()
+                  else f"Borrowed by user {self._borrowed_by}")
+        return (f"[{self._book_id}] {self._title} by {self._author} "
+                f"({self._year}) - {status}")
+
+
+class User:
+    """A registered library member."""
+
+    def __init__(self, user_id, name, email):
+        self._user_id = validate_id(user_id, "User ID")
+        self._name = validate_text(name, "Name")
+        self._email = self._validate_email(email)
+
+    @staticmethod
+    def _validate_email(value):
+        email = validate_text(value, "Email")
+        local, _, domain = email.partition("@")
+        if not local or "@" in domain or "." not in domain \
+                or domain.startswith(".") or domain.endswith(".") \
+                or " " in email:
+            raise InvalidRecordError("Email address is not valid.")
+        return email
+
+    @property
+    def user_id(self):
+        return self._user_id
+
+    @property
+    def name(self):
+        return self._name
+
+    @property
+    def email(self):
+        return self._email
+
+    def to_dict(self):
+        return {"user_id": self._user_id, "name": self._name,
+                "email": self._email}
+
+    @classmethod
+    def from_dict(cls, data):
+        if not isinstance(data, dict):
+            raise InvalidRecordError("User record must be an object.")
+        try:
+            return cls(data["user_id"], data["name"], data["email"])
+        except KeyError as error:
+            raise InvalidRecordError(f"Missing field {error}.") from error
+
+    def __str__(self):
+        return f"[{self._user_id}] {self._name} <{self._email}>"
+
+
+======================================================================
+FILE: algorithms.py
+======================================================================
+"""Hand-written search and sort algorithms used by the library.
+
+Every algorithm here is written from scratch (no sorted(), list.sort(),
+bisect or similar helpers) so the logic can be explained line by line.
+"""
+
+
+def _identity(value):
+    """Default key function: use the item itself for comparisons."""
+    return value
+
+
+def linear_search(items, is_match):
+    """Return every item for which is_match(item) is True.
+
+    Works on UNSORTED data because it simply checks each item in turn.
+    Time: O(n) in every case, because the whole list is always scanned
+    (we collect all matches, so there is no early exit).
+    """
+    matches = []
+    for item in items:
+        if is_match(item):
+            matches.append(item)
+    return matches
+
+
+def binary_search(sorted_items, target, key=_identity):
+    """Return the index of the FIRST item whose key equals target, or -1.
+
+    PRECONDITION: sorted_items must already be sorted by key (ascending).
+    Each loop halves the search range. When we find a match we keep
+    searching the left half, so duplicates return their first position.
+    Time: O(log n) (best case is also log n because we always look left).
+    """
+    low = 0
+    high = len(sorted_items) - 1
+    first_match = -1
+    while low <= high:
+        middle = (low + high) // 2
+        middle_key = key(sorted_items[middle])
+        if middle_key == target:
+            first_match = middle   # remember it, but look for an earlier one
+            high = middle - 1
+        elif middle_key < target:
+            low = middle + 1       # target can only be in the right half
+        else:
+            high = middle - 1      # target can only be in the left half
+    return first_match
+
+
+def merge_sort(items, key=_identity):
+    """Return a NEW list with the items sorted ascending by key.
+
+    Divide and conquer: split the list in half, sort each half
+    recursively, then merge the two sorted halves.
+    Time: O(n log n) best, average and worst. Extra memory: O(n).
+    Stable: items with equal keys keep their original order.
+    """
+    if len(items) <= 1:
+        return list(items)
+    middle = len(items) // 2
+    left_sorted = merge_sort(items[:middle], key)
+    right_sorted = merge_sort(items[middle:], key)
+    return _merge(left_sorted, right_sorted, key)
+
+
+def _merge(left, right, key):
+    """Merge two already-sorted lists into one sorted list in O(n)."""
+    merged = []
+    left_index = 0
+    right_index = 0
+    while left_index < len(left) and right_index < len(right):
+        # Take from the right only if it is strictly smaller: this keeps
+        # equal items in their original order (stability).
+        if key(right[right_index]) < key(left[left_index]):
+            merged.append(right[right_index])
+            right_index += 1
+        else:
+            merged.append(left[left_index])
+            left_index += 1
+    merged.extend(left[left_index:])
+    merged.extend(right[right_index:])
+    return merged
+
+
+def bubble_sort(items, key=_identity):
+    """Return a NEW sorted list using Bubble Sort.
+
+    NOT used by the application. It exists only so the benchmark and tests
+    can compare it with merge_sort (the report discusses both).
+    Time: O(n) best (already sorted), O(n^2) average and worst.
+    """
+    result = list(items)
+    for end in range(len(result) - 1, 0, -1):
+        swapped = False
+        for i in range(end):
+            if key(result[i + 1]) < key(result[i]):
+                result[i], result[i + 1] = result[i + 1], result[i]
+                swapped = True
+        if not swapped:      # a full pass with no swaps means it is sorted
+            break
+    return result
+
+
+======================================================================
+FILE: storage.py
+======================================================================
+"""Saving and loading the library as a JSON file."""
+
+import json
+import os
+
+from exceptions import LibraryError, StorageError
+from library import Library
+from models import Book, User
+
+DEFAULT_PATH = os.path.join("data", "library_data.json")
+
+
+def save_library(library, path=DEFAULT_PATH):
+    """Write the library to disk.
+
+    We write to a temporary file first and then replace the real file, so
+    a crash half-way through cannot leave a broken data file.
+    """
+    data = {"users": [user.to_dict() for user in library.get_users()],
+            "books": [book.to_dict() for book in library.get_all_books()]}
+    temp_path = path + ".tmp"
+    try:
+        folder = os.path.dirname(path)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        with open(temp_path, "w", encoding="utf-8") as file:
+            json.dump(data, file, indent=2)
+        os.replace(temp_path, path)
+    except OSError as error:
+        raise StorageError(f"Could not save data: {error}") from error
+
+
+def load_library(path=DEFAULT_PATH):
+    """Read the library from disk.
+
+    Returns (library, warnings). A missing file gives an empty library.
+    Invalid or duplicate records are skipped and described in warnings.
+    A file that is not valid JSON raises StorageError.
+    """
+    library = Library()
+    warnings = []
+    if not os.path.exists(path):
+        return library, warnings
+    try:
+        with open(path, "r", encoding="utf-8") as file:
+            data = json.load(file)
+    except (OSError, ValueError) as error:   # JSONDecodeError is a ValueError
+        raise StorageError(f"Could not read data file: {error}") from error
+    if not isinstance(data, dict):
+        raise StorageError("Data file has the wrong format.")
+
+    for number, record in enumerate(_as_list(data.get("users")), start=1):
+        try:
+            user = User.from_dict(record)
+            library.register_user(user.user_id, user.name, user.email)
+        except LibraryError as error:
+            warnings.append(f"Skipped user record {number}: {error}")
+
+    for number, record in enumerate(_as_list(data.get("books")), start=1):
+        try:
+            book = Book.from_dict(record)
+            if book.borrowed_by is not None:
+                library.get_user(book.borrowed_by)   # borrower must exist
+            library.add_existing_book(book)
+        except LibraryError as error:
+            warnings.append(f"Skipped book record {number}: {error}")
+    return library, warnings
+
+
+def _as_list(value):
+    """Treat a missing or wrong-typed section as an empty list."""
+    return value if isinstance(value, list) else []
+
+
+======================================================================
+FILE: exceptions.py
+======================================================================
+"""Custom exceptions used by the Library Management System."""
+
+
+class LibraryError(Exception):
+    """Base class for every error raised on purpose by the library code."""
+
+
+class InvalidRecordError(LibraryError):
+    """Raised when a book or user has missing or invalid values."""
+
+
+class DuplicateIdError(LibraryError):
+    """Raised when a book or user ID is already in use."""
+
+
+class NotFoundError(LibraryError):
+    """Raised when a book or user ID does not exist."""
+
+
+class BorrowError(LibraryError):
+    """Raised when a borrow, return or delete is not allowed."""
+
+
+class StorageError(LibraryError):
+    """Raised when the data file cannot be read or written."""
+
+
+======================================================================
+FILE: tests/base.py
+======================================================================
+"""Shared test base class that lets each test record its actual result."""
+
+import unittest
+
+
+class RecordedTestCase(unittest.TestCase):
+    """Tests call self.record(value) so the report can show actual output."""
+
+    actual = "All assertions passed"
+
+    def record(self, value):
+        self.actual = repr(value)
+
+
+======================================================================
+FILE: tests/test_library.py
+======================================================================
+"""Tests for the Library class (business rules)."""
+
+from exceptions import (BorrowError, DuplicateIdError, InvalidRecordError,
+                        NotFoundError)
+from library import Library
+from tests.base import RecordedTestCase
+
+BIG_ID = 2 ** 64 + 5          # larger than an unsigned 64-bit integer
+HUGE_ID = 2 ** 200
+
+
+def make_library():
+    """A small library with 3 books and 1 user used by many tests."""
+    library = Library()
+    library.add_book(1, "Python Basics", "A. Smith", 2015)
+    library.add_book(2, "Data Structures", "B. Jones", 2010)
+    library.add_book(3, "Algorithms Unlocked", "C. Brown", 2013)
+    library.register_user(10, "Alice", "alice@example.com")
+    return library
+
+
+class LibraryTests(RecordedTestCase):
+
+    def test_add_valid_book(self):
+        """L01 | Add a valid book | add_book(1, 'Python Basics', 'A. Smith', 2015) | Book stored; 1 book in library"""
+        library = Library()
+        book = library.add_book(1, "Python Basics", "A. Smith", 2015)
+        self.assertEqual(len(library.get_all_books()), 1)
+        self.assertEqual(book.title, "Python Basics")
+        self.record((len(library.get_all_books()), book.title))
+
+    def test_add_duplicate_id(self):
+        """L02 | Add a duplicate book ID | add_book(1, ...) twice | DuplicateIdError; still 1 book"""
+        library = Library()
+        library.add_book(1, "First", "A", 2000)
+        with self.assertRaises(DuplicateIdError):
+            library.add_book(1, "Second", "B", 2001)
+        self.assertEqual(len(library.get_all_books()), 1)
+        self.assertEqual(library.get_book(1).title, "First")
+        self.record("DuplicateIdError raised; original kept")
+
+    def test_search_existing_id(self):
+        """L03 | Search for an existing book by ID | get_book(2) | Returns 'Data Structures'"""
+        book = make_library().get_book(2)
+        self.assertEqual(book.title, "Data Structures")
+        self.record(book.title)
+
+    def test_search_missing_id(self):
+        """L04 | Search for a nonexistent book ID | get_book(999) | NotFoundError"""
+        with self.assertRaises(NotFoundError):
+            make_library().get_book(999)
+        self.record("NotFoundError raised")
+
+    def test_borrow_available_book(self):
+        """L05 | Borrow an available book | borrow_book(1, user 10) | Book not available; borrowed_by = 10"""
+        library = make_library()
+        library.borrow_book(1, 10)
+        book = library.get_book(1)
+        self.assertFalse(book.is_available())
+        self.assertEqual(book.borrowed_by, 10)
+        self.record((book.is_available(), book.borrowed_by))
+
+    def test_borrow_already_borrowed(self):
+        """L06 | Borrow an already borrowed book | borrow_book(1, 10) twice | BorrowError on 2nd call"""
+        library = make_library()
+        library.register_user(11, "Bob", "bob@example.com")
+        library.borrow_book(1, 10)
+        with self.assertRaises(BorrowError):
+            library.borrow_book(1, 11)
+        self.assertEqual(library.get_book(1).borrowed_by, 10)
+        self.record("BorrowError raised; borrower still 10")
+
+    def test_return_borrowed_book(self):
+        """L07 | Return a borrowed book | borrow_book(1, 10) then return_book(1) | Book available again"""
+        library = make_library()
+        library.borrow_book(1, 10)
+        library.return_book(1)
+        self.assertTrue(library.get_book(1).is_available())
+        self.record(library.get_book(1).is_available())
+
+    def test_return_never_borrowed(self):
+        """L08 | Return a book that was never borrowed | return_book(1) | BorrowError"""
+        with self.assertRaises(BorrowError):
+            make_library().return_book(1)
+        self.record("BorrowError raised")
+
+    def test_delete_book(self):
+        """L09 | Delete a book | delete_book(1) | Book removed; 2 left; ID 1 not found"""
+        library = make_library()
+        library.delete_book(1)
+        self.assertEqual(len(library.get_all_books()), 2)
+        with self.assertRaises(NotFoundError):
+            library.get_book(1)
+        self.record(len(library.get_all_books()))
+
+    def test_delete_borrowed_book_rejected(self):
+        """L10 | Delete a borrowed book | borrow_book(1, 10) then delete_book(1) | BorrowError; book kept"""
+        library = make_library()
+        library.borrow_book(1, 10)
+        with self.assertRaises(BorrowError):
+            library.delete_book(1)
+        self.assertEqual(len(library.get_all_books()), 3)
+        self.record("BorrowError raised; 3 books remain")
+
+    def test_empty_library(self):
+        """L11 | Operations on an empty library | Library() with no data | Empty lists; searches find nothing; no crash"""
+        library = Library()
+        self.assertEqual(library.get_all_books(), [])
+        self.assertEqual(library.get_available_books(), [])
+        self.assertEqual(library.get_borrowed_books(), [])
+        self.assertEqual(library.get_books_sorted_by_title(), [])
+        self.assertEqual(library.find_books_by_title("a"), [])
+        self.assertEqual(library.find_books_by_exact_title("a"), [])
+        self.assertEqual(library.get_users(), [])
+        self.record("All results empty")
+
+    def test_invalid_text_values(self):
+        """L12 | Empty, blank, None and non-text title/author | add_book(1, '', ...), '   ', None, 123 | InvalidRecordError each time; nothing stored"""
+        library = Library()
+        for bad in ("", "   ", None, 123):
+            with self.assertRaises(InvalidRecordError):
+                library.add_book(1, bad, "Author", 2000)
+            with self.assertRaises(InvalidRecordError):
+                library.add_book(1, "Title", bad, 2000)
+        self.assertEqual(library.get_all_books(), [])
+        self.record("8 invalid values rejected")
+
+    def test_invalid_ids(self):
+        """L13 | Zero, negative, text, float, bool and None IDs | add_book(0), (-5), ('7'), (1.5), (True), (None) | InvalidRecordError each time"""
+        library = Library()
+        for bad in (0, -5, "7", 1.5, True, None):
+            with self.assertRaises(InvalidRecordError):
+                library.add_book(bad, "Title", "Author", 2000)
+        self.assertEqual(library.get_all_books(), [])
+        self.record("6 invalid IDs rejected")
+
+    def test_invalid_years(self):
+        """L14 | Invalid years (boundaries) | year = 999, 0, -1, 9999, 'abc', None, 1000 | First six rejected; 1000 accepted"""
+        library = Library()
+        for bad in (999, 0, -1, 9999, "abc", None):
+            with self.assertRaises(InvalidRecordError):
+                library.add_book(1, "Title", "Author", bad)
+        library.add_book(1, "Oldest allowed", "Author", 1000)
+        self.assertEqual(len(library.get_all_books()), 1)
+        self.record("6 rejected, boundary year 1000 accepted")
+
+    def test_ids_larger_than_64_bits(self):
+        """L15 | IDs larger than 64 bits | add 2**64+5 and 2**200, search, borrow, return | All operations work"""
+        library = Library()
+        library.add_book(BIG_ID, "Big One", "A", 2000)
+        library.add_book(HUGE_ID, "Huge One", "B", 2001)
+        library.register_user(BIG_ID, "Big User", "big@example.com")
+        self.assertEqual(library.get_book(BIG_ID).title, "Big One")
+        library.borrow_book(HUGE_ID, BIG_ID)
+        self.assertEqual(library.get_book(HUGE_ID).borrowed_by, BIG_ID)
+        library.return_book(HUGE_ID)
+        self.assertTrue(library.get_book(HUGE_ID).is_available())
+        self.record((BIG_ID, HUGE_ID))
+
+    def test_update_book(self):
+        """L16 | Update book details | update_book(1, title='New', year=2020) | Title and year changed; author unchanged"""
+        library = make_library()
+        library.update_book(1, title="New", year=2020)
+        book = library.get_book(1)
+        self.assertEqual((book.title, book.author, book.year),
+                         ("New", "A. Smith", 2020))
+        self.record((book.title, book.author, book.year))
+
+    def test_update_missing_book(self):
+        """L17 | Update a nonexistent book | update_book(999, title='X') | NotFoundError"""
+        with self.assertRaises(NotFoundError):
+            make_library().update_book(999, title="X")
+        self.record("NotFoundError raised")
+
+    def test_update_invalid_leaves_book_unchanged(self):
+        """L18 | Update with one valid and one invalid value | update_book(1, title='Valid', year=3000) | InvalidRecordError; title NOT changed"""
+        library = make_library()
+        with self.assertRaises(InvalidRecordError):
+            library.update_book(1, title="Valid", year=3000)
+        self.assertEqual(library.get_book(1).title, "Python Basics")
+        self.record("Rejected; title still 'Python Basics'")
+
+    def test_update_with_nothing(self):
+        """L19 | Update with no new values | update_book(1) | InvalidRecordError"""
+        with self.assertRaises(InvalidRecordError):
+            make_library().update_book(1)
+        self.record("InvalidRecordError raised")
+
+    def test_register_users(self):
+        """L20 | Register users: valid, duplicate, bad email | register 11 valid; 10 again; 'no-at-sign' | Valid stored; duplicate and bad email rejected"""
+        library = make_library()
+        library.register_user(11, "Bob", "bob@example.com")
+        with self.assertRaises(DuplicateIdError):
+            library.register_user(10, "Clone", "clone@example.com")
+        for bad_email in ("no-at-sign", "a@b", "@x.com", "a@.com", "a b@x.com", ""):
+            with self.assertRaises(InvalidRecordError):
+                library.register_user(12, "Eve", bad_email)
+        self.assertEqual(len(library.get_users()), 2)
+        self.record("2 users stored")
+
+    def test_borrow_unknown_book_or_user(self):
+        """L21 | Borrow with unknown book ID or unknown user ID | borrow_book(999, 10); borrow_book(1, 999) | NotFoundError both times; book stays available"""
+        library = make_library()
+        with self.assertRaises(NotFoundError):
+            library.borrow_book(999, 10)
+        with self.assertRaises(NotFoundError):
+            library.borrow_book(1, 999)
+        self.assertTrue(library.get_book(1).is_available())
+        self.record("NotFoundError x2; book 1 available")
+
+    def test_partial_title_search(self):
+        """L22 | Partial title search (linear search) | 'ALGO' (mixed case), 'zzz' | 1 match for 'ALGO'; 0 for 'zzz'"""
+        library = make_library()
+        found = library.find_books_by_title("ALGO")
+        self.assertEqual([book.book_id for book in found], [3])
+        self.assertEqual(library.find_books_by_title("zzz"), [])
+        with self.assertRaises(InvalidRecordError):
+            library.find_books_by_title("   ")
+        self.record([book.book_id for book in found])
+
+    def test_exact_title_search_with_duplicates(self):
+        """L23 | Exact title search (merge sort + binary search) with duplicate titles | 3 copies of 'Dune' among 6 books; search 'dune', 'Missing' | IDs [2, 4, 6] for 'dune'; [] for 'Missing'"""
+        library = Library()
+        for book_id, title in ((1, "Zebra"), (2, "Dune"), (3, "Alpha"),
+                               (4, "DUNE"), (5, "Moon"), (6, "dune")):
+            library.add_book(book_id, title, "Author", 2000)
+        found = library.find_books_by_exact_title("dune")
+        self.assertEqual([book.book_id for book in found], [2, 4, 6])
+        self.assertEqual(library.find_books_by_exact_title("Missing"), [])
+        self.record([book.book_id for book in found])
+
+    def test_available_and_borrowed_lists(self):
+        """L24 | Available and borrowed lists stay consistent | borrow book 1, then list both | Borrowed [1]; available [2, 3]; after return borrowed []"""
+        library = make_library()
+        library.borrow_book(1, 10)
+        self.assertEqual([b.book_id for b in library.get_borrowed_books()], [1])
+        self.assertEqual([b.book_id for b in library.get_available_books()], [2, 3])
+        library.return_book(1)
+        self.assertEqual(library.get_borrowed_books(), [])
+        self.record("lists consistent")
+
+    def test_sorted_by_title(self):
+        """L25 | Books displayed sorted by title | Titles: Python Basics, Data Structures, Algorithms Unlocked | Order: Algorithms, Data, Python"""
+        titles = [b.title for b in make_library().get_books_sorted_by_title()]
+        self.assertEqual(titles, ["Algorithms Unlocked", "Data Structures",
+                                  "Python Basics"])
+        self.record(titles)
+
+    def test_large_library(self):
+        """L26 | Large library of 100,000 books | add 100,000 books; lookup ID 99,999; borrow; sort by title | Counts correct; lookup, borrow and sorted order correct"""
+        library = Library()
+        library.register_user(1, "Alice", "alice@example.com")
+        total = 100_000
+        for number in range(1, total + 1):
+            library.add_book(number, f"Title {total - number:06d}", "A", 2000)
+        self.assertEqual(len(library.get_all_books()), total)
+        self.assertEqual(library.get_book(99_999).title, "Title 000001")
+        library.borrow_book(99_999, 1)
+        self.assertEqual(len(library.get_borrowed_books()), 1)
+        ordered = library.get_books_sorted_by_title()
+        self.assertEqual(ordered[0].title, "Title 000000")
+        self.assertEqual(ordered[-1].title, f"Title {total - 1:06d}")
+        self.record(f"{total} books handled")
+
+
+======================================================================
+FILE: tests/test_algorithms.py
+======================================================================
+"""Tests for the hand-written algorithms."""
+
+import random
+
+from algorithms import binary_search, bubble_sort, linear_search, merge_sort
+from tests.base import RecordedTestCase
+
+BIG = 2 ** 70   # bigger than 64 bits
+
+
+class LinearSearchTests(RecordedTestCase):
+
+    def test_found_and_not_found(self):
+        """A01 | Linear search: found, several matches, not found | [5, 3, 5, 9] looking for 5, then 7 | [5, 5] then []"""
+        data = [5, 3, 5, 9]
+        self.assertEqual(linear_search(data, lambda x: x == 5), [5, 5])
+        self.assertEqual(linear_search(data, lambda x: x == 7), [])
+        self.record("[5, 5] and []")
+
+    def test_empty(self):
+        """A02 | Linear search on an empty list | [] looking for 1 | []"""
+        self.assertEqual(linear_search([], lambda x: x == 1), [])
+        self.record([])
+
+    def test_all_zeros(self):
+        """A03 | Linear search on a list of only zeros | [0, 0, 0] looking for 0 | [0, 0, 0]"""
+        self.assertEqual(linear_search([0, 0, 0], lambda x: x == 0), [0, 0, 0])
+        self.record([0, 0, 0])
+
+
+class BinarySearchTests(RecordedTestCase):
+
+    def test_found_first_last_middle(self):
+        """A04 | Binary search finds first, middle and last items | [1, 3, 5, 7, 9] looking for 1, 5, 9 | Indexes 0, 2, 4"""
+        data = [1, 3, 5, 7, 9]
+        result = [binary_search(data, v) for v in (1, 5, 9)]
+        self.assertEqual(result, [0, 2, 4])
+        self.record(result)
+
+    def test_not_found(self):
+        """A05 | Binary search for missing values (below, between, above) | [1, 3, 5, 7, 9] looking for 0, 4, 10 | -1 each time"""
+        data = [1, 3, 5, 7, 9]
+        result = [binary_search(data, v) for v in (0, 4, 10)]
+        self.assertEqual(result, [-1, -1, -1])
+        self.record(result)
+
+    def test_empty_and_single(self):
+        """A06 | Binary search on empty and single-item lists | [] for 1; [4] for 4; [4] for 5 | -1, 0, -1"""
+        result = [binary_search([], 1), binary_search([4], 4), binary_search([4], 5)]
+        self.assertEqual(result, [-1, 0, -1])
+        self.record(result)
+
+    def test_duplicates_return_first(self):
+        """A07 | Binary search returns the FIRST duplicate | [1, 2, 2, 2, 2, 3] looking for 2 | Index 1"""
+        self.assertEqual(binary_search([1, 2, 2, 2, 2, 3], 2), 1)
+        self.record(1)
+
+    def test_with_key_function(self):
+        """A08 | Binary search using a key function | [('a', 1), ('b', 2), ('c', 3)] key=item[1], target 3 | Index 2"""
+        data = [("a", 1), ("b", 2), ("c", 3)]
+        self.assertEqual(binary_search(data, 3, key=lambda x: x[1]), 2)
+        self.record(2)
+
+    def test_big_integers(self):
+        """A09 | Binary search with integers larger than 64 bits | [BIG-1, BIG, BIG+1] looking for 2**70 | Index 1"""
+        self.assertEqual(binary_search([BIG - 1, BIG, BIG + 1], BIG), 1)
+        self.record(1)
+
+
+class MergeSortTests(RecordedTestCase):
+
+    def test_empty_and_single(self):
+        """A10 | Merge sort on empty and single-item lists | [] and [7] | [] and [7]"""
+        self.assertEqual(merge_sort([]), [])
+        self.assertEqual(merge_sort([7]), [7])
+        self.record("[] and [7]")
+
+    def test_normal_sorted_reversed(self):
+        """A11 | Merge sort: unsorted, already sorted, reversed | [5, 2, 9, 1], [1, 2, 3], [3, 2, 1] | [1, 2, 5, 9], [1, 2, 3], [1, 2, 3]"""
+        result = (merge_sort([5, 2, 9, 1]), merge_sort([1, 2, 3]), merge_sort([3, 2, 1]))
+        self.assertEqual(result, ([1, 2, 5, 9], [1, 2, 3], [1, 2, 3]))
+        self.record(result)
+
+    def test_duplicates_negatives_zeros(self):
+        """A12 | Merge sort with duplicates, negatives and all-zero lists | [3, -1, 3, 0, -1] and [0, 0, 0, 0] | [-1, -1, 0, 3, 3] and [0, 0, 0, 0]"""
+        self.assertEqual(merge_sort([3, -1, 3, 0, -1]), [-1, -1, 0, 3, 3])
+        self.assertEqual(merge_sort([0, 0, 0, 0]), [0, 0, 0, 0])
+        self.record("correct")
+
+    def test_stability(self):
+        """A13 | Merge sort is stable | [('b',1), ('a',1), ('c',0)] sorted by number | [('c',0), ('b',1), ('a',1)]"""
+        data = [("b", 1), ("a", 1), ("c", 0)]
+        result = merge_sort(data, key=lambda x: x[1])
+        self.assertEqual(result, [("c", 0), ("b", 1), ("a", 1)])
+        self.record(result)
+
+    def test_does_not_change_input(self):
+        """A14 | Merge sort leaves the original list unchanged | data = [3, 1, 2] | data still [3, 1, 2]; result [1, 2, 3]"""
+        data = [3, 1, 2]
+        result = merge_sort(data)
+        self.assertEqual(data, [3, 1, 2])
+        self.assertEqual(result, [1, 2, 3])
+        self.record((data, result))
+
+    def test_big_integers(self):
+        """A15 | Merge sort with integers larger than 64 bits | [2**70, -2**70, 2**64, 0, 2**100] | [-2**70, 0, 2**64, 2**70, 2**100]"""
+        data = [2 ** 70, -2 ** 70, 2 ** 64, 0, 2 ** 100]
+        self.assertEqual(merge_sort(data), sorted(data))
+        self.record(merge_sort(data))
+
+    def test_matches_builtin_on_random_data(self):
+        """A16 | Merge sort agrees with Python's sorted() on random data | 1,000 random ints, 5 different seeds | Identical results"""
+        for seed in range(5):
+            rng = random.Random(seed)
+            data = [rng.randint(-500, 500) for _ in range(1000)]
+            self.assertEqual(merge_sort(data), sorted(data))
+        self.record("5/5 seeds identical")
+
+    def test_one_million_values(self):
+        """A17 | Merge sort and binary search on 1,000,000 values | 1,000,000 random ints (seed 1); search 3 present values and 1 absent | Sorted ascending; each search correct"""
+        rng = random.Random(1)
+        data = [rng.randint(0, 10 ** 9) for _ in range(1_000_000)]
+        ordered = merge_sort(data)
+        self.assertEqual(len(ordered), 1_000_000)
+        self.assertTrue(all(ordered[i] <= ordered[i + 1]
+                            for i in range(len(ordered) - 1)))
+        for present in (data[0], data[500_000], data[-1]):
+            self.assertEqual(ordered[binary_search(ordered, present)], present)
+        self.assertEqual(binary_search(ordered, -1), -1)
+        self.record("1,000,000 sorted; searches correct")
+
+    def test_one_million_big_integers(self):
+        """A18 | Merge sort on 100,000 integers larger than 64 bits | 100,000 random ints between 2**64 and 2**128 | Sorted ascending"""
+        rng = random.Random(2)
+        data = [rng.randint(2 ** 64, 2 ** 128) for _ in range(100_000)]
+        ordered = merge_sort(data)
+        self.assertTrue(all(ordered[i] <= ordered[i + 1]
+                            for i in range(len(ordered) - 1)))
+        self.assertTrue(all(value > 2 ** 64 - 1 for value in ordered))
+        self.record("100,000 big ints sorted")
+
+
+class BubbleSortTests(RecordedTestCase):
+
+    def test_bubble_sort(self):
+        """A19 | Bubble sort (comparison only): normal, empty, sorted, duplicates | [4, 2, 9, 2], [], [1, 2, 3] | [2, 2, 4, 9], [], [1, 2, 3]"""
+        result = (bubble_sort([4, 2, 9, 2]), bubble_sort([]), bubble_sort([1, 2, 3]))
+        self.assertEqual(result, ([2, 2, 4, 9], [], [1, 2, 3]))
+        self.record(result)
+
+
+======================================================================
+FILE: tests/test_storage.py
+======================================================================
+"""Tests for saving and loading."""
+
+import json
+import os
+import tempfile
+import unittest
+
+from exceptions import StorageError
+from library import Library
+from storage import load_library, save_library
+from tests.base import RecordedTestCase
+
+
+class StorageTests(RecordedTestCase):
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.path = os.path.join(self.folder.name, "sub", "data.json")
+
+    def write_raw(self, text):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, "w", encoding="utf-8") as file:
+            file.write(text)
+
+    def test_round_trip(self):
+        """S01 | Save then load keeps all data, including loans and huge IDs | 2 books (one borrowed, one ID 2**80), 1 user | Reloaded library identical; no warnings"""
+        library = Library()
+        library.register_user(1, "Alice", "alice@example.com")
+        library.add_book(1, "Python", "A", 2015)
+        library.add_book(2 ** 80, "Big", "B", 2016)
+        library.borrow_book(1, 1)
+        save_library(library, self.path)
+        loaded, warnings = load_library(self.path)
+        self.assertEqual(warnings, [])
+        self.assertEqual(loaded.get_book(1).borrowed_by, 1)
+        self.assertEqual(loaded.get_book(2 ** 80).title, "Big")
+        self.assertEqual(len(loaded.get_users()), 1)
+        self.record((len(loaded.get_all_books()), loaded.get_book(1).borrowed_by))
+
+    def test_missing_file(self):
+        """S02 | Load when the data file does not exist | nonexistent path | Empty library, no warnings"""
+        loaded, warnings = load_library(self.path)
+        self.assertEqual((loaded.get_all_books(), warnings), ([], []))
+        self.record("empty library")
+
+    def test_empty_library_round_trip(self):
+        """S03 | Save and load an empty library | Library() | Empty library"""
+        save_library(Library(), self.path)
+        loaded, warnings = load_library(self.path)
+        self.assertEqual((loaded.get_all_books(), loaded.get_users(), warnings), ([], [], []))
+        self.record("empty library")
+
+    def test_corrupt_json(self):
+        """S04 | Load a corrupt (non-JSON) file | file text 'not json {' | StorageError"""
+        self.write_raw("not json {")
+        with self.assertRaises(StorageError):
+            load_library(self.path)
+        self.record("StorageError raised")
+
+    def test_wrong_top_level_type(self):
+        """S05 | Load a JSON file with the wrong structure | file text '[1, 2, 3]' | StorageError"""
+        self.write_raw("[1, 2, 3]")
+        with self.assertRaises(StorageError):
+            load_library(self.path)
+        self.record("StorageError raised")
+
+    def test_invalid_and_duplicate_records_skipped(self):
+        """S06 | Load skips invalid and duplicate records | 1 good book, same ID again, empty title, missing field, ID 0, text instead of object, borrower that does not exist | Only the good book loads; 6 warnings"""
+        data = {"users": [{"user_id": 1, "name": "A", "email": "a@x.com"}],
+                "books": [
+                    {"book_id": 1, "title": "Good", "author": "A", "year": 2000},
+                    {"book_id": 1, "title": "Dup", "author": "A", "year": 2000},
+                    {"book_id": 2, "title": "", "author": "A", "year": 2000},
+                    {"book_id": 3, "title": "No year", "author": "A"},
+                    {"book_id": 0, "title": "Zero", "author": "A", "year": 2000},
+                    "not a record",
+                    {"book_id": 7, "title": "Ghost", "author": "A", "year": 2000,
+                     "borrowed_by": 99}]}
+        self.write_raw(json.dumps(data))
+        loaded, warnings = load_library(self.path)
+        self.assertEqual([b.book_id for b in loaded.get_all_books()], [1])
+        self.assertEqual(len(warnings), 6)
+        self.record((len(loaded.get_all_books()), len(warnings)))
+
+    def test_missing_sections(self):
+        """S07 | Load a file with null/missing sections | '{\"books\": null}' | Empty library, no crash"""
+        self.write_raw('{"books": null}')
+        loaded, warnings = load_library(self.path)
+        self.assertEqual((loaded.get_all_books(), loaded.get_users()), ([], []))
+        self.record("empty library")
+
+    def test_save_to_unwritable_path(self):
+        """S08 | Save when the path cannot be written | path whose parent is an existing FILE | StorageError"""
+        self.write_raw("x")
+        bad_path = os.path.join(self.path, "child.json")   # parent is a file
+        with self.assertRaises(StorageError):
+            save_library(Library(), bad_path)
+        self.record("StorageError raised")
+
+    def test_no_temp_file_left(self):
+        """S09 | Saving leaves no temporary file behind | save_library(...) | Only data.json exists in folder"""
+        save_library(Library(), self.path)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["data.json"])
+        self.record(os.listdir(os.path.dirname(self.path)))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+======================================================================
+FILE: tests/test_main.py
+======================================================================
+"""Tests for menu input handling (input() is replaced by scripted answers)."""
+
+import io
+import os
+import tempfile
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+import main
+from library import Library
+from storage import load_library
+from tests.base import RecordedTestCase
+
+
+def run_with_input(answers, function, *args):
+    """Run function while input() returns the scripted answers."""
+    output = io.StringIO()
+    with patch("builtins.input", side_effect=answers), redirect_stdout(output):
+        result = function(*args)
+    return result, output.getvalue()
+
+
+class InputTests(RecordedTestCase):
+
+    def test_read_int_rejects_bad_then_accepts(self):
+        """M01 | read_int re-asks after invalid input | answers: 'abc', '', '1.5', '-3', '5' with minimum 1 | Returns 5 after 4 error messages"""
+        result, output = run_with_input(["abc", "", "1.5", "-3", "5"], main.read_int, "n: ", 1)
+        self.assertEqual(result, 5)
+        self.assertEqual(output.count("Please enter") + output.count("must be at least"), 4)
+        self.record(result)
+
+    def test_read_int_accepts_huge_number(self):
+        """M02 | read_int accepts a number larger than 64 bits | answer: 2**70 as text | Returns 2**70"""
+        result, _ = run_with_input([str(2 ** 70)], main.read_int, "n: ", 1)
+        self.assertEqual(result, 2 ** 70)
+        self.record(result)
+
+    def test_read_text_rejects_blank(self):
+        """M03 | read_text re-asks after blank input | answers: '', '   ', 'Hello' | Returns 'Hello'"""
+        result, _ = run_with_input(["", "   ", "Hello"], main.read_text, "t: ")
+        self.assertEqual(result, "Hello")
+        self.record(result)
+
+    def test_full_session_through_menu(self):
+        """M04 | Full menu session: add, duplicate add, bad option, borrow, double borrow, return, bad return, exit | scripted answers | Errors shown, no crash, data saved and reloadable"""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "data.json")
+        library = Library()
+        answers = [
+            "8", "1", "Alice", "alice@example.com",       # register user
+            "1", "1", "Python", "Smith", "2015",           # add book
+            "1", "1", "Dup", "Smith", "2015",              # duplicate ID
+            "abc", "99",                                   # bad menu choices
+            "10", "1", "1",                                # borrow
+            "10", "1", "1",                                # borrow again
+            "11", "1",                                     # return
+            "11", "1",                                     # return again
+            "0",                                           # exit
+        ]
+        _, output = run_with_input(answers, main.LibraryApp(library, path).run)
+        self.assertIn("Book ID 1 already exists", output)
+        self.assertIn("already borrowed", output)
+        self.assertIn("was not borrowed", output)
+        self.assertIn("Please enter a whole number", output)
+        self.assertIn("Goodbye", output)
+        loaded, warnings = load_library(path)
+        self.assertEqual((len(loaded.get_all_books()), len(loaded.get_users())), (1, 1))
+        self.record("3 library errors shown; saved 1 book + 1 user")
+
+    def test_end_of_input_saves(self):
+        """M05 | Input stream closes unexpectedly (EOF) | add a user then EOF | Program saves and exits without crashing"""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "data.json")
+        library = Library()
+        answers = ["8", "1", "Alice", "alice@example.com"]   # then input() raises StopIteration
+        output = io.StringIO()
+
+        def fake_input(prompt=""):
+            if not answers:
+                raise EOFError
+            return answers.pop(0)
+
+        with patch("builtins.input", side_effect=fake_input), redirect_stdout(output):
+            main.LibraryApp(library, path).run()
+        loaded, _ = load_library(path)
+        self.assertEqual(len(loaded.get_users()), 1)
+        self.record("saved and exited")
+
+
+======================================================================
+FILE: run_tests_report.py
+======================================================================
+"""Runs every test and writes documentation/testing_report.md from the REAL results."""
+
+import datetime
+import os
+import platform
+import sys
+import time
+import unittest
+
+
+class RecordingResult(unittest.TestResult):
+    """Collects (id, description, input, expected, actual, status) rows."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows = []
+
+    def _add(self, test, status, actual):
+        doc = (test._testMethodDoc or "").strip()
+        parts = [part.strip() for part in doc.split(" | ")]
+        while len(parts) < 4:
+            parts.append("")
+        self.rows.append((*parts[:4], actual, status))
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self._add(test, "PASS", getattr(test, "actual", ""))
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self._add(test, "FAIL", str(err[1]).splitlines()[0][:120])
+
+    def addError(self, test, err):
+        super().addError(test, err)
+        self._add(test, "ERROR", repr(err[1])[:120])
+
+
+def cell(text):
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def main():
+    suite = unittest.defaultTestLoader.discover(".", pattern="test_*.py")
+    result = RecordingResult()
+    start = time.time()
+    suite.run(result)
+    seconds = time.time() - start
+    result.rows.sort(key=lambda row: row[0])
+    passed = sum(1 for row in result.rows if row[5] == "PASS")
+    lines = [
+        "# Testing Report - Library Management System", "",
+        f"Generated automatically by `run_tests_report.py` on "
+        f"{datetime.datetime.now():%Y-%m-%d %H:%M} "
+        f"(Python {platform.python_version()}, {platform.system()}).", "",
+        f"**Result: {passed} of {len(result.rows)} tests passed "
+        f"in {seconds:.1f} seconds.**", "",
+        "| Test ID | Test description | Input | Expected result | "
+        "Actual result | Status |",
+        "|---|---|---|---|---|---|",
+    ]
+    for row in result.rows:
+        lines.append("| " + " | ".join(cell(c) for c in row) + " |")
+    lines += ["", "ID prefixes: L = Library rules, A = Algorithms, "
+              "S = Storage, M = Menu input handling.", ""]
+    os.makedirs("documentation", exist_ok=True)
+    with open(os.path.join("documentation", "testing_report.md"), "w",
+              encoding="utf-8") as file:
+        file.write("\n".join(lines))
+    print(f"{passed}/{len(result.rows)} passed in {seconds:.1f}s")
+    return 0 if passed == len(result.rows) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+
+======================================================================
+FILE: benchmark.py
+======================================================================
+"""Small timing experiment supporting the report (not part of the app)."""
+
+import random
+import time
+
+from algorithms import binary_search, bubble_sort, linear_search, merge_sort
+
+
+def timed(function, *args):
+    start = time.perf_counter()
+    function(*args)
+    return time.perf_counter() - start
+
+
+def main():
+    rng = random.Random(42)
+    lines = ["# Benchmark results (measured on this machine)", "",
+             "## Sorting random integers (seconds)", "",
+             "| n | Bubble Sort | Merge Sort | Python built-in sorted() |",
+             "|---|---|---|---|"]
+    for n in (500, 1000, 2000, 4000):
+        data = [rng.randint(0, 10 ** 6) for _ in range(n)]
+        lines.append(f"| {n} | {timed(bubble_sort, data):.4f} | "
+                     f"{timed(merge_sort, data):.4f} | {timed(sorted, data):.6f} |")
+    big = [rng.randint(0, 10 ** 9) for _ in range(1_000_000)]
+    lines += ["", f"Merge Sort on 1,000,000 integers: {timed(merge_sort, big):.2f} s "
+              "(Bubble Sort would need about 5 x 10^11 comparisons and was not run).", "",
+              "## Searching 1,000,000 sorted integers for a missing value (seconds)", ""]
+    ordered = merge_sort(big)
+    lines.append(f"- Linear search: {timed(linear_search, ordered, lambda x: x == -1):.4f} s")
+    lines.append(f"- Binary search: {timed(binary_search, ordered, -1):.8f} s")
+    text = "\n".join(lines) + "\n"
+    print(text)
+    with open("documentation/benchmark_results.md", "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+if __name__ == "__main__":
+    main()
+

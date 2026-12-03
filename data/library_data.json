@@ -1,0 +1,37 @@
+{
+  "users": [
+    {
+      "user_id": 1,
+      "name": "Alice",
+      "email": "alice@example.com"
+    },
+    {
+      "user_id": 2,
+      "name": "Bob",
+      "email": "bob@example.com"
+    }
+  ],
+  "books": [
+    {
+      "book_id": 101,
+      "title": "Introduction to Algorithms",
+      "author": "T. Cormen",
+      "year": 2022,
+      "borrowed_by": null
+    },
+    {
+      "book_id": 102,
+      "title": "Python Crash Course",
+      "author": "E. Matthes",
+      "year": 2019,
+      "borrowed_by": null
+    },
+    {
+      "book_id": 103,
+      "title": "Clean Code",
+      "author": "R. Martin",
+      "year": 2008,
+      "borrowed_by": null
+    }
+  ]
+}
